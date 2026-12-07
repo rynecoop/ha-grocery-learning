@@ -1,70 +1,47 @@
-name: Release on version bump
-
-# Publishes a GitHub release automatically whenever the integration version in
-# manifest.json changes on main (HACS installs from releases). Can also be run
-# manually from the Actions tab to publish the current manifest version.
+name: Publish validated release
 on:
-  push:
+  workflow_run:
+    workflows: ["Validate", "Validate with Hassfest"]
+    types: [completed]
     branches: [main]
-    paths:
-      - custom_components/grocery_learning/manifest.json
-  workflow_dispatch:
-
 permissions:
+  actions: read
   contents: write
-
+concurrency:
+  group: validated-release
+  cancel-in-progress: false
 jobs:
-  release:
-    runs-on: ubuntu-latest
+  publish:
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v5
         with:
-          fetch-depth: 0
-
-      - name: Read manifest version
-        id: ver
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Publish explicitly requested version after all checks pass
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
+          set -euo pipefail
+          if [ ! -f .github/release-request.txt ]; then exit 0; fi
           version=$(python -c "import json;print(json.load(open('custom_components/grocery_learning/manifest.json'))['version'])")
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "Manifest version: $version"
-
-      - name: Check for existing release
-        id: check
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if gh release view "v${{ steps.ver.outputs.version }}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-            echo "Release v${{ steps.ver.outputs.version }} already exists; nothing to do."
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Build release notes from CHANGELOG
-        if: steps.check.outputs.exists == 'false'
-        run: |
-          python - <<'PY'
-          import pathlib, re
-          version = "${{ steps.ver.outputs.version }}"
-          changelog = pathlib.Path("CHANGELOG.md")
-          body = f"Release v{version}"
-          if changelog.exists():
-              text = changelog.read_text(encoding="utf-8")
-              match = re.search(r"^## +" + re.escape(version) + r"\s*\n(.*?)(?=\n## |\Z)", text, re.S | re.M)
-              if match:
-                  body = f"## {version}\n{match.group(1).strip()}"
-          pathlib.Path("release_body.md").write_text(body, encoding="utf-8")
-          print(body)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [ "$(cat .github/release-request.txt)" = "$version" ] || exit 0
+          [ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$RELEASE_SHA" ] || exit 0
+          for workflow in validate.yml hassfest.yml; do
+            result=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?head_sha=$RELEASE_SHA&event=push&branch=main" --jq '.workflow_runs[0].conclusion // ""')
+            [ "$result" = success ] || exit 0
+          done
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
+          python - "$version" <<'PY'
+          import pathlib, re, sys
+          version = sys.argv[1]
+          text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          match = re.search(r"^## +" + re.escape(version) + r"[^\n]*\n(.*?)(?=\n## |\Z)", text, re.S | re.M)
+          if not match or not match.group(1).strip():
+              raise SystemExit("Missing release notes")
+          pathlib.Path("release_body.md").write_text(match.group(1).strip(), encoding="utf-8")
           PY
-
-      - name: Create release
-        if: steps.check.outputs.exists == 'false'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "v${{ steps.ver.outputs.version }}" \
-            --repo "${{ github.repository }}" \
-            --target main \
-            --title "v${{ steps.ver.outputs.version }}" \
-            --notes-file release_body.md
+          gh release create "v$version" --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SHA" --title "v$version" --notes-file release_body.md
