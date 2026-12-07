@@ -1653,7 +1653,7 @@ class LocalListAssistPanel extends LitElement {
           <div class="list-overview">
             <div><strong>${remaining}</strong><span>Remaining</span></div>
             <div><strong>${completed}</strong><span>Completed</span></div>
-            <button class="btn primary" @click=${() => { this._view = "shopping"; }}>Start shopping</button>
+            <button class="btn primary" @click=${() => this.enterShopping()}>Start shopping</button>
           </div>
           <div class="shop-progress" role="progressbar" aria-label="List progress" aria-valuenow=${pct} aria-valuemin="0" aria-valuemax="100"><div class="shop-progress-fill" style=${styleMap({width: pct + "%"})}></div></div>
           <div class="row quick-add-row">
@@ -3048,14 +3048,29 @@ class LocalListAssistPanel extends LitElement {
     `;
   }
 
+  async changeShoppingQuantity(item, delta) {
+    const quantity = Math.max(1, Number(item.quantity || 1) + delta);
+    if (quantity === Number(item.quantity || 1) || !item.category) return;
+    await this.actFast({ action: "update_item", list_entity: item.list_entity,
+      list_id: this.currentListId(), item: item.item_ref, summary: item.summary,
+      quantity, target_category: item.category, learn: false },
+      () => this.updateItemLocal(item.item_ref, item.summary, item.category, quantity));
+  }
+
   _shoppingItem(item) {
     const qty = Number(item.quantity || 1);
     return html`
+      <div class="shop-item-wrap">
       <button class="shop-item" @click=${() => this.completeItem(item)} aria-label=${"Check off " + item.summary + ", quantity " + qty + (item.description ? ". " + item.description : "")}>
         <span class="shop-check" aria-hidden="true"></span>
         <span class="shop-name"><span>${item.summary}</span>${item.description ? html`<span class="shop-attribution">${item.description}</span>` : nothing}</span>
         <span class=${"pill quantity-badge" + (qty > 1 ? " quantity-multiple" : "")} aria-label=${"Quantity " + qty}>×${qty}</span>
-      </button>`;
+      </button>
+      <div class="shop-quantity-controls" role="group" aria-label=${"Adjust quantity for " + item.summary}>
+        <button class="btn compact" aria-label=${"Decrease quantity for " + item.summary} ?disabled=${qty <= 1} @click=${() => this.changeShoppingQuantity(item, -1)}>−</button>
+        <button class="btn compact" aria-label=${"Increase quantity for " + item.summary} @click=${() => this.changeShoppingQuantity(item, 1)}>+</button>
+      </div>
+      </div>`;
   }
 
   _appSettingsTemplate(state) {
@@ -3611,6 +3626,10 @@ class LocalListAssistPanel extends LitElement {
     .list-category-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; margin-bottom: 12px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 14%, var(--lla-surface)); }
     .category-count { font-size: 13px; font-weight: 700; }
     .item-summary .complete-toggle { width: 24px; height: 24px; flex: 0 0 24px; accent-color: var(--accent); }
+    .shop-item-wrap { display: flex; align-items: stretch; gap: 6px; margin-bottom: 9px; }
+    .shop-item-wrap .shop-item { flex: 1 1 0; min-width: 0; margin-bottom: 0; }
+    .shop-quantity-controls { display: flex; flex-direction: column; gap: 4px; flex: 0 0 44px; }
+    .shop-quantity-controls .btn { flex: 1; min-height: 44px; width: 44px; padding: 0; font-size: 20px; }
     .shop-empty { text-align: center; padding: 48px 16px; font-size: 44px; color: var(--lla-text-dim); display: flex; flex-direction: column; gap: 16px; align-items: center; }
     .shop-empty div { font-size: 16px; }
     @media (max-width: 720px) {
