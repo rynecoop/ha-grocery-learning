@@ -1628,6 +1628,10 @@ class LocalListAssistPanel extends LitElement {
   }
 
   _listScreen(state, multilist, dashboardName, activeListName, visibleGroups) {
+    const remaining = visibleGroups.reduce((sum, group) => sum + group.items.length, 0);
+    const completed = (state?.completed || []).length;
+    const total = remaining + completed;
+    const pct = total ? Math.round(completed / total * 100) : 0;
     return html`
       <div class="wrap">
         <section class="hero">
@@ -1646,6 +1650,12 @@ class LocalListAssistPanel extends LitElement {
             ? html`<div class="list-chip-row">${this._listChips(state)}</div>
                 <div class="small">Tap the active list to manage it. Drag a chip to reorder, or long-press / right-click for reorder controls.</div>`
             : nothing}
+          <div class="list-overview">
+            <div><strong>${remaining}</strong><span>Remaining</span></div>
+            <div><strong>${completed}</strong><span>Completed</span></div>
+            <button class="btn primary" @click=${() => { this._view = "shopping"; }}>Start shopping</button>
+          </div>
+          <div class="shop-progress" role="progressbar" aria-label="List progress" aria-valuenow=${pct} aria-valuemin="0" aria-valuemax="100"><div class="shop-progress-fill" style=${styleMap({width: pct + "%"})}></div></div>
           <div class="row quick-add-row">
             <div class="quick-add-field">
               <input id="quickAdd" class="input" placeholder="Add item" autocomplete="off" .value=${live(this._drafts.quickAdd || "")}
@@ -1674,8 +1684,8 @@ class LocalListAssistPanel extends LitElement {
           : html`
               ${visibleGroups.length
                 ? visibleGroups.map((group) => html`
-                    <section class="section">
-                      <div class="title">${group.title}</div>
+                    <section class="section list-category">
+                      <div class="title list-category-heading"><span>${group.title}</span><span class="category-count">${group.items.length}</span></div>
                       ${repeat(group.items, (item) => item.item_ref, (item) => this._itemTemplate(item, state.categories || []))}
                     </section>`)
                 : html`<section class="section"><div class="title">${activeListName}</div><div class="empty">No items in this list yet.</div></section>`}
@@ -3593,6 +3603,14 @@ class LocalListAssistPanel extends LitElement {
     .shop-item { min-height: 64px; margin-bottom: 9px; }
     .shop-name > span:first-child { font-size: 18px; font-weight: 700; }
     .shop-cat { color: var(--lla-text); background: color-mix(in srgb, var(--accent) 12%, var(--lla-surface)); border-radius: 8px; padding: 10px; margin-bottom: 8px; }
+    .list-overview { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 16px 0 8px; }
+    .list-overview > div { flex: 1 1 72px; display: flex; flex-direction: column; padding: 10px 12px; background: var(--lla-surface-2); border: 1px solid var(--lla-border); border-radius: 12px; }
+    .list-overview strong { font-size: 25px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+    .list-overview span { font-size: 12px; color: var(--lla-text-dim); }
+    .list-overview > button { min-height: 44px; }
+    .list-category-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; margin-bottom: 12px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 14%, var(--lla-surface)); }
+    .category-count { font-size: 13px; font-weight: 700; }
+    .item-summary .complete-toggle { width: 24px; height: 24px; flex: 0 0 24px; accent-color: var(--accent); }
     .shop-empty { text-align: center; padding: 48px 16px; font-size: 44px; color: var(--lla-text-dim); display: flex; flex-direction: column; gap: 16px; align-items: center; }
     .shop-empty div { font-size: 16px; }
     @media (max-width: 720px) {
