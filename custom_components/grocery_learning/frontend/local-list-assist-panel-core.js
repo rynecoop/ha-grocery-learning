@@ -1781,7 +1781,7 @@ class LocalListAssistPanel extends LitElement {
             <strong>${item.summary}</strong>
           </div>
           <div class="item-pills">
-            ${qty > 1 ? html`<span class="pill ghost-pill">Qty ${qty}</span>` : nothing}
+            <span class=${"pill quantity-badge" + (qty > 1 ? " quantity-multiple" : "")} aria-label=${"Quantity " + qty}>×${qty}</span>
             <span class="pill">${item.category_display}</span>
           </div>
         </div>
@@ -3041,10 +3041,10 @@ class LocalListAssistPanel extends LitElement {
   _shoppingItem(item) {
     const qty = Number(item.quantity || 1);
     return html`
-      <button class="shop-item" @click=${() => this.completeItem(item)} aria-label=${"Check off " + item.summary + (item.description ? ". " + item.description : "")}>
+      <button class="shop-item" @click=${() => this.completeItem(item)} aria-label=${"Check off " + item.summary + ", quantity " + qty + (item.description ? ". " + item.description : "")}>
         <span class="shop-check" aria-hidden="true"></span>
         <span class="shop-name"><span>${item.summary}</span>${item.description ? html`<span class="shop-attribution">${item.description}</span>` : nothing}</span>
-        ${qty > 1 ? html`<span class="pill ghost-pill">×${qty}</span>` : nothing}
+        <span class=${"pill quantity-badge" + (qty > 1 ? " quantity-multiple" : "")} aria-label=${"Quantity " + qty}>×${qty}</span>
       </button>`;
   }
 
@@ -3585,6 +3585,14 @@ class LocalListAssistPanel extends LitElement {
     .recipe-photo-preview { display: block; max-width: 100%; max-height: 240px; border-radius: 10px; }
     .shop-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
     .shop-attribution { display: block; margin-top: 4px; font-size: 12px; line-height: 1.4; color: var(--lla-text-dim); }
+    .item-main .quantity-badge, .shop-item .quantity-badge { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; min-width: 48px; min-height: 40px; box-sizing: border-box; padding: 6px 10px; border-radius: 10px; font-size: 23px; font-weight: 800; font-variant-numeric: tabular-nums; background: var(--lla-surface); border: 1px solid var(--lla-border); color: var(--lla-text); }
+    .item-main .quantity-multiple, .shop-item .quantity-multiple { background: color-mix(in srgb, var(--accent) 32%, var(--lla-surface)); border: 2px solid var(--accent); }
+    .item:not(.completed-item):not(.activity-item) { border-inline-start: 3px solid var(--accent); }
+    .item-summary strong { font-size: 17px; overflow-wrap: anywhere; min-width: 0; }
+    .item-pills { flex: 0 0 auto; flex-direction: column; align-items: flex-end; gap: 4px; }
+    .shop-item { min-height: 64px; margin-bottom: 9px; }
+    .shop-name > span:first-child { font-size: 18px; font-weight: 700; }
+    .shop-cat { color: var(--lla-text); background: color-mix(in srgb, var(--accent) 12%, var(--lla-surface)); border-radius: 8px; padding: 10px; margin-bottom: 8px; }
     .shop-empty { text-align: center; padding: 48px 16px; font-size: 44px; color: var(--lla-text-dim); display: flex; flex-direction: column; gap: 16px; align-items: center; }
     .shop-empty div { font-size: 16px; }
     @media (max-width: 720px) {
