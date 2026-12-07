@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.37.0
+- Show large quantity badges on every active item in List and Shopping Mode, with accent highlighting for multiples.
+- Add list progress, remaining and completed counts, a Start shopping shortcut, stronger category headings, and larger checkboxes.
+- Add direct quantity adjustment buttons in Shopping Mode using the existing local item update flow.
+
 ## 0.36.1
 - Recipe photos now accept full-size phone originals up to 100 MB and automatically resize/compress them on your device before uploading. Detailed photos are reduced further when needed; no manual cropping or compression is required. Saved images remain at most 1200px and 256 KiB.
 - Added a browser image-decoder fallback for phone photo compatibility, including HEIC/HEIF on browsers with native support, plus JPEG encoding fallback when WebP encoding is unavailable. Photo processing stays local and preserves orientation and aspect ratio.
