@@ -685,6 +685,17 @@ class FindOpenItemForRemovalTests(unittest.TestCase):
         list_id, item = self._find("milk", search_ids=("default",))
         self.assertEqual((list_id, item["id"]), ("default", "a1"))
 
+    def test_partial_match_needs_whole_words(self):
+        self.lists["default"]["items"] = [
+            {"id": "s1", "summary": "Shampoo", "status": "needs_action"},
+            {"id": "s2", "summary": "Eggplant", "status": "needs_action"},
+        ]
+        self.assertIsNone(self._find("ham", search_ids=("default",)))
+        self.assertIsNone(self._find("eggs", search_ids=("default",)))
+        # the longer spoken phrase still finds the shorter listed item
+        list_id, item = self._find("organic eggplant", search_ids=("default",))
+        self.assertEqual((list_id, item["id"]), ("default", "s2"))
+
     def test_unknown_or_empty_phrases_return_none(self):
         self.assertIsNone(self._find("unicorn steaks"))
         self.assertIsNone(self._find("   "))

@@ -447,6 +447,18 @@ def category_for_term(
 
 # --- voice removal -----------------------------------------------------------
 
+def _contains_word_run(haystack: str, needle: str) -> bool:
+    """True when ``needle``'s words appear as a consecutive run in ``haystack``.
+
+    Whole words only, so "ham" does not match "shampoo" and "egg" does not
+    match "eggplant", while "paper towel" still matches "bounty paper towel".
+    """
+    hay, want = haystack.split(), needle.split()
+    if not want or len(want) > len(hay):
+        return False
+    return any(hay[i:i + len(want)] == want for i in range(len(hay) - len(want) + 1))
+
+
 def find_open_item_for_removal(
     lists: Mapping[str, Any],
     search_ids: Sequence[str],
@@ -458,8 +470,9 @@ def find_open_item_for_removal(
     searched in ``search_ids`` order. Only items still on the list
     (``needs_action``) can match. An exact canonical match anywhere wins, so
     "remove milk" checks off "milk" rather than "almond milk" when both are
-    present. With no exact match, a partial match ("paper towels" for "bounty
-    paper towels") is used only when it is the single candidate: if "milk"
+    present. With no exact match, a partial match on whole words ("paper
+    towels" for "bounty paper towels", never "ham" for "shampoo") is used only
+    when it is the single candidate: if "milk"
     could mean "almond milk" or "oat milk", nothing is removed rather than
     guessing. Returns ``(list_id, item)`` or ``None``.
     """
@@ -481,7 +494,7 @@ def find_open_item_for_removal(
                 continue
             if summary == wanted:
                 return list_id, item  # type: ignore[return-value]
-            if wanted in summary or summary in wanted:
+            if _contains_word_run(summary, wanted) or _contains_word_run(wanted, summary):
                 partial.append((list_id, item))
     if len(partial) == 1:
         return partial[0]  # type: ignore[return-value]
