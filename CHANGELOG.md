@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.0
+- Remove items by voice. Say "remove milk from the grocery list", "take batteries off the shopping list", or "cross off eggs from my list" and the item is checked off, exactly as if you had ticked it in the app, so it can still be restored or cleared with the rest of your completed items. If you say "my list" without naming one, the grocery list is checked first and then your other lists; if you name a list, that list is checked on its own first; an exact match always wins, so "remove milk" won't check off "almond milk" when plain milk is on the list, and a loose match is only used when there is exactly one candidate, so nothing is removed on a guess.
+- Voice phrases now update themselves. If you have already installed the voice phrases, upgrading rewrites them with the new remove commands; there is no need to click Install Voice Phrases again. If you never installed them, nothing is added.
+
 ## 0.37.0
 - Show large quantity badges on every active item in List and Shopping Mode, with accent highlighting for multiples.
 - Add list progress, remaining and completed counts, a Start shopping shortcut, stronger category headings, and larger checkboxes.

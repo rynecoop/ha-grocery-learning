@@ -1,6 +1,6 @@
 # Local List Assist
 
-Local List Assist is a Home Assistant custom integration that gives you a local-first list app with clean list management, category-based organization, a phone-friendly Shopping Mode, frequent-item shortcuts, saved meals, duplicate handling, review-and-learn routing, and voice-friendly add flows.
+Local List Assist is a Home Assistant custom integration that gives you a local-first list app with clean list management, category-based organization, a phone-friendly Shopping Mode, frequent-item shortcuts, saved meals, duplicate handling, review-and-learn routing, and voice-friendly add and remove flows.
 
 ![Local List Assist main list](docs/screenshots/main-list.png)
 
@@ -104,7 +104,7 @@ The panel follows your Home Assistant theme, so it looks at home in light, dark,
 1. Open `Local List Assist` from the sidebar.
 2. Create your first list with the `+` button.
 3. Add a few items with Quick Add.
-4. Open `App Settings` and click `Install Voice Phrases` if you want voice adds.
+4. Open `App Settings` and click `Install Voice Phrases` if you want to add and remove items by voice.
 5. Open `List Settings` on the active list to edit categories, color, and voice aliases.
 6. If an item lands in `Other`, use the review actions once to teach the category.
 
