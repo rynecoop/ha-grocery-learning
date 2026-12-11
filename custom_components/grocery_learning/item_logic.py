@@ -443,3 +443,46 @@ def category_for_term(
                 best_score = score
                 best_category = category
     return best_category or "other"
+
+
+# --- voice removal -----------------------------------------------------------
+
+def find_open_item_for_removal(
+    lists: Mapping[str, Any],
+    search_ids: Sequence[str],
+    spoken: str,
+) -> tuple[str, dict[str, Any]] | None:
+    """Find the open item a spoken "remove ..." phrase refers to.
+
+    ``lists`` maps list id -> list object (with an ``items`` list); the lists are
+    searched in ``search_ids`` order. Only items still on the list
+    (``needs_action``) can match. An exact canonical match anywhere wins, so
+    "remove milk" checks off "milk" rather than "almond milk" when both are
+    present. With no exact match, a partial match ("paper towels" for "bounty
+    paper towels") is used only when it is the single candidate: if "milk"
+    could mean "almond milk" or "oat milk", nothing is removed rather than
+    guessing. Returns ``(list_id, item)`` or ``None``.
+    """
+    wanted = canonical_item_phrase(spoken)
+    if not wanted:
+        return None
+    partial: list[tuple[str, Any]] = []
+    for list_id in search_ids:
+        list_obj = lists.get(list_id)
+        if not isinstance(list_obj, Mapping):
+            continue
+        for item in list_obj.get("items", []) or []:
+            if not isinstance(item, Mapping):
+                continue
+            if str(item.get("status", "")).strip() != "needs_action":
+                continue
+            summary = canonical_item_phrase(str(item.get("summary", "")))
+            if not summary:
+                continue
+            if summary == wanted:
+                return list_id, item  # type: ignore[return-value]
+            if wanted in summary or summary in wanted:
+                partial.append((list_id, item))
+    if len(partial) == 1:
+        return partial[0]  # type: ignore[return-value]
+    return None

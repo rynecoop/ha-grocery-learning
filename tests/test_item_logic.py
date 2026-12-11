@@ -622,5 +622,74 @@ class MigrateMealCategoriesTests(unittest.TestCase):
         self.assertEqual(len(cats), 1)
 
 
+
+class FindOpenItemForRemovalTests(unittest.TestCase):
+    def setUp(self):
+        self.lists = {
+            "default": {
+                "name": "Grocery List",
+                "items": [
+                    {"id": "a1", "summary": "Almond milk", "status": "needs_action"},
+                    {"id": "a2", "summary": "Milk", "status": "needs_action"},
+                    {"id": "a3", "summary": "Eggs", "status": "completed"},
+                    {"id": "a4", "summary": "Bounty paper towels", "status": "needs_action"},
+                ],
+            },
+            "hardware": {
+                "name": "Hardware",
+                "items": [
+                    {"id": "h1", "summary": "Batteries", "status": "needs_action"},
+                    {"id": "h2", "summary": "Milk paint", "status": "needs_action"},
+                ],
+            },
+        }
+
+    def _find(self, spoken, search_ids=("default", "hardware")):
+        return item_logic.find_open_item_for_removal(self.lists, list(search_ids), spoken)
+
+    def test_exact_match_beats_an_earlier_partial_match(self):
+        list_id, item = self._find("milk")
+        self.assertEqual((list_id, item["id"]), ("default", "a2"))
+
+    def test_articles_and_plurals_are_ignored(self):
+        list_id, item = self._find("the batteries")
+        self.assertEqual((list_id, item["id"]), ("hardware", "h1"))
+
+    def test_single_partial_match_is_used_when_nothing_matches_exactly(self):
+        list_id, item = self._find("paper towels")
+        self.assertEqual((list_id, item["id"]), ("default", "a4"))
+
+    def test_completed_items_are_not_matched(self):
+        self.assertIsNone(self._find("eggs"))
+
+    def test_search_order_limits_and_orders_the_lists(self):
+        self.assertIsNone(self._find("batteries", search_ids=("default",)))
+        list_id, item = self._find("milk paint", search_ids=("hardware", "default"))
+        self.assertEqual((list_id, item["id"]), ("hardware", "h2"))
+
+    def test_exact_match_on_a_later_list_beats_a_partial_on_an_earlier_one(self):
+        self.lists["default"]["items"] = [{"id": "a1", "summary": "Almond milk", "status": "needs_action"}]
+        self.lists["hardware"]["items"].append({"id": "h3", "summary": "Milk", "status": "needs_action"})
+        list_id, item = self._find("milk")
+        self.assertEqual((list_id, item["id"]), ("hardware", "h3"))
+
+    def test_ambiguous_partial_match_removes_nothing(self):
+        self.lists["default"]["items"] = [
+            {"id": "a1", "summary": "Almond milk", "status": "needs_action"},
+            {"id": "a5", "summary": "Oat milk", "status": "needs_action"},
+        ]
+        self.assertIsNone(self._find("milk", search_ids=("default",)))
+        # across lists too: "milk paint" on another list makes "milk" ambiguous
+        self.lists["default"]["items"].pop()
+        self.assertIsNone(self._find("milk"))
+        list_id, item = self._find("milk", search_ids=("default",))
+        self.assertEqual((list_id, item["id"]), ("default", "a1"))
+
+    def test_unknown_or_empty_phrases_return_none(self):
+        self.assertIsNone(self._find("unicorn steaks"))
+        self.assertIsNone(self._find("   "))
+        self.assertIsNone(self._find("milk", search_ids=("missing",)))
+
+
 if __name__ == "__main__":
     unittest.main()

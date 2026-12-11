@@ -79,6 +79,7 @@ from .item_logic import (
     dedupe_rank_suggestions as _dedupe_rank_suggestions,
     decode_contributors as _decode_contributors,
     display_item_summary as _display_item_summary,
+    find_open_item_for_removal as _find_open_item_for_removal,
     format_contributors as _format_contributors,
     merge_meta_records as _merge_meta_records,
     merge_meal_ingredients as _merge_meal_ingredients,
@@ -102,6 +103,7 @@ MAX_ACTIVITY_ITEMS = 40
 _BULK_MAX_ITEMS = 200
 _MEAL_PLAN_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 INTENT_LOCAL_LIST_ASSIST_ADD_ITEM = "LocalListAssistAddItem"
+INTENT_LOCAL_LIST_ASSIST_REMOVE_ITEM = "LocalListAssistRemoveItem"
 LIVE_REVISION_ENTITY_ID = "sensor.local_list_assist_live_revision"
 
 # Tracks whether the current asyncio task is already running inside a locked,
@@ -4017,6 +4019,17 @@ intents:
           - "(add|put) {item} for [my] {list_name}"
           - "(add|put) {item} into [my] {list_name} list"
           - "(add|put) {item} into [my] {list_name}"
+  LocalListAssistRemoveItem:
+    data:
+      - sentences:
+          - "(remove|delete|take|cross|check|scratch) {item} (from|off|off of) [my|the|our] (grocery|shopping) list"
+          - "(cross|check|mark) off {item} (from|on) [my|the|our] (grocery|shopping) list"
+          - "(remove|delete|take) {item} (from|off|off of) [my|the|our] (groceries|shopping)"
+        slots:
+          list_name: "Grocery List"
+      - sentences:
+          - "(remove|delete|take|cross|check|scratch) {item} (from|off|off of) [my|the|our] {list_name} list"
+          - "(cross|check|mark) off {item} (from|on) [my|the|our] {list_name} list"
 lists:
   item:
     wildcard: true
@@ -4163,6 +4176,85 @@ lists:
             response.async_set_card("Local List Assist", f"{spoken_item} -> Grocery List")
             return response
 
+    class LocalListAssistRemoveItemIntent(intent_helper.IntentHandler):
+        """Direct Assist intent handler: check an item off an internal list by voice.
+
+        "Remove milk from the grocery list" marks the item completed — the same
+        as ticking it in the app — so it can still be restored or cleared there.
+        """
+
+        intent_type = INTENT_LOCAL_LIST_ASSIST_REMOVE_ITEM
+        description = "Remove (check off) an item from a Local List Assist list"
+        platforms = {"conversation"}
+
+        @property
+        def slot_schema(self) -> dict[str, Any]:
+            return {
+                vol.Required("item"): intent_helper.non_empty_string,
+                vol.Optional("list_name"): intent_helper.non_empty_string,
+            }
+
+        async def async_handle(
+            self,
+            intent_obj: intent_helper.Intent,
+        ) -> intent_helper.IntentResponse:
+            slots = self.async_validate_slots(intent_obj.slots)
+            item = str(slots.get("item", {}).get("value", "")).strip()
+            spoken_item = _display_item_summary(item) or item
+            requested_list_name = str(slots.get("list_name", {}).get("value", "")).strip()
+            response = intent_obj.create_response()
+
+            if not item:
+                response.async_set_speech("I didn't catch the item to remove.")
+                return response
+            if not _multilist_enabled():
+                response.async_set_speech("I can only remove items by voice from Local List Assist's own lists.")
+                return response
+
+            _ensure_multilist_model()
+            all_lists = hass.data[DOMAIN]["multilist"].get("lists", {})
+            target_list_id = ""
+            if requested_list_name:
+                target_list_id = _internal_list_id_from_voice_name(requested_list_name)
+                if not target_list_id:
+                    normalized_list_name = _normalize_term(requested_list_name)
+                    if "grocery" in normalized_list_name or "shopping" in normalized_list_name:
+                        target_list_id = "default"
+            # The named list first; otherwise the default list, then every other
+            # list, so "remove batteries" still finds them on a non-grocery list.
+            search_ids = [target_list_id] if target_list_id else ["default"]
+            search_ids += [list_id for list_id in all_lists if list_id not in search_ids]
+
+            match = _find_open_item_for_removal(all_lists, search_ids, spoken_item)
+            if match is None:
+                where = requested_list_name or "your lists"
+                response.async_set_speech(
+                    f"I couldn't find a single match for {spoken_item} on {where}. Try the exact item name."
+                )
+                return response
+
+            found_list_id, found = match
+            list_name = str(all_lists.get(found_list_id, {}).get("name", "Grocery List")).strip() or "Grocery List"
+            summary = str(found.get("summary", "")).strip() or spoken_item
+            # Reuse the app's own check-off action so the lock, save, activity
+            # log and live panel refresh all behave exactly as a tap would.
+            result = await _handle_dashboard_action(
+                {
+                    "action": "set_status",
+                    "list_entity": "internal:voice",
+                    "item": str(found.get("id", "")).strip() or summary,
+                    "status": "completed",
+                    "list_id": found_list_id,
+                    "_request_user_id": str(intent_obj.context.user_id or "").strip(),
+                }
+            )
+            if isinstance(result, dict) and result.get("ok"):
+                response.async_set_speech(f"Removed {summary} from {list_name}.")
+                response.async_set_card("Local List Assist", f"{summary} checked off {list_name}")
+            else:
+                response.async_set_speech(f"I couldn't remove {summary} from {list_name}.")
+            return response
+
     def _locked_service(handler):
         """Wrap a service handler so its state mutations run under the lock."""
 
@@ -4191,7 +4283,32 @@ lists:
     )
     if not data.get("intent_registered"):
         intent_helper.async_register(hass, LocalListAssistAddItemIntent())
+        intent_helper.async_register(hass, LocalListAssistRemoveItemIntent())
         data["intent_registered"] = True
+
+    async def _refresh_installed_voice_pack() -> None:
+        """Rewrite an already-installed sentence pack when an upgrade changes it.
+
+        Voice phrases are only written when the user clicks Install Voice
+        Phrases, so new phrases (such as the remove commands) would otherwise
+        never reach an existing install. A missing file means the user never
+        opted in, so it is left alone.
+        """
+        pack_path = Path(hass.config.path("custom_sentences", "en", "local_list_assist.yaml"))
+
+        def _is_stale() -> bool:
+            try:
+                return pack_path.is_file() and pack_path.read_text(encoding="utf-8") != _voice_sentence_pack("en")
+            except OSError:
+                return False
+
+        try:
+            if await hass.async_add_executor_job(_is_stale):
+                await _install_voice_sentences("en")
+        except Exception as err:  # pragma: no cover
+            _LOGGER.debug("Voice sentence pack refresh failed: %s", err)
+
+    hass.async_create_task(_refresh_installed_voice_pack())
 
     _update_review_status_entities(pending=False)
     _update_duplicate_status_entities(pending=False)
