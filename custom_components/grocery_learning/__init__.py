@@ -4022,14 +4022,16 @@ intents:
   LocalListAssistRemoveItem:
     data:
       - sentences:
-          - "(remove|delete|take|cross|check|scratch) {item} (from|off|off of) [my|the|our] (grocery|shopping) list"
-          - "(cross|check|mark) off {item} (from|on) [my|the|our] (grocery|shopping) list"
+          - "(remove|delete|take) {item} (from|off|off of) [my|the|our] (grocery|shopping) list"
+          - "(cross|check|scratch) {item} (off|off of) [my|the|our] (grocery|shopping) list"
+          - "(cross|check|mark|scratch) off {item} (from|on) [my|the|our] (grocery|shopping) list"
           - "(remove|delete|take) {item} (from|off|off of) [my|the|our] (groceries|shopping)"
         slots:
           list_name: "Grocery List"
       - sentences:
-          - "(remove|delete|take|cross|check|scratch) {item} (from|off|off of) [my|the|our] {list_name} list"
-          - "(cross|check|mark) off {item} (from|on) [my|the|our] {list_name} list"
+          - "(remove|delete|take) {item} (from|off|off of) [my|the|our] {list_name} list"
+          - "(cross|check|scratch) {item} (off|off of) [my|the|our] {list_name} list"
+          - "(cross|check|mark|scratch) off {item} (from|on) [my|the|our] {list_name} list"
 lists:
   item:
     wildcard: true
@@ -4202,6 +4204,10 @@ lists:
             item = str(slots.get("item", {}).get("value", "")).strip()
             spoken_item = _display_item_summary(item) or item
             requested_list_name = str(slots.get("list_name", {}).get("value", "")).strip()
+            # "from my list" / "off the list" names no list: the wildcard slot
+            # just captures the article, so treat it as no list given.
+            if requested_list_name.lower() in {"my", "the", "our"}:
+                requested_list_name = ""
             response = intent_obj.create_response()
 
             if not item:
@@ -4220,14 +4226,21 @@ lists:
                     normalized_list_name = _normalize_term(requested_list_name)
                     if "grocery" in normalized_list_name or "shopping" in normalized_list_name:
                         target_list_id = "default"
-            # The named list first; otherwise the default list, then every other
-            # list, so "remove batteries" still finds them on a non-grocery list.
+            # A named list is searched on its own first, so naming the list
+            # settles a loose match that items on other lists would otherwise
+            # make ambiguous. Failing that: the named (or default) list, then
+            # every other list, so "remove batteries from my list" still finds
+            # them on a non-grocery list.
             search_ids = [target_list_id] if target_list_id else ["default"]
             search_ids += [list_id for list_id in all_lists if list_id not in search_ids]
 
-            match = _find_open_item_for_removal(all_lists, search_ids, spoken_item)
+            match = None
+            if target_list_id:
+                match = _find_open_item_for_removal(all_lists, [target_list_id], spoken_item)
             if match is None:
-                where = requested_list_name or "your lists"
+                match = _find_open_item_for_removal(all_lists, search_ids, spoken_item)
+            if match is None:
+                where = f"the {requested_list_name} list" if requested_list_name else "your lists"
                 response.async_set_speech(
                     f"I couldn't find a single match for {spoken_item} on {where}. Try the exact item name."
                 )

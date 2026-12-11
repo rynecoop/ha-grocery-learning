@@ -11,7 +11,9 @@
 - a second Assist intent handler checks an item off a list:
   - `LocalListAssistRemoveItem`
 - removing by voice marks the item completed, the same as ticking it in the app; restore it or clear it from the completed section as usual
-- with no list named, the grocery list is searched first, then your other lists
+- say `my list` or `the list` without naming one (`remove milk from my list`) and the grocery list is searched first, then your other lists
+- name a list (`remove batteries from the Ryne list`) and that list is searched on its own first
+- the phrase needs a list in it: a bare `remove milk` is not recognised
 - an exact match always wins (`remove milk` leaves `almond milk` alone when plain `milk` is listed)
 - with no exact match, a loose match is used only when exactly one item fits; if `milk` could mean `almond milk` or `oat milk`, nothing is removed
 
