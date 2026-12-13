@@ -9,6 +9,7 @@ Assistant, no shared runtime state — so they can be unit tested directly.
 
 from __future__ import annotations
 
+import math
 import json
 import re
 from collections.abc import Mapping, Sequence
@@ -106,16 +107,18 @@ def normalize_list_id(value: str) -> str:
 
 # --- quantity accounting -----------------------------------------------------
 
-def coerce_quantity(value: Any) -> int:
-    """Coerce arbitrary input to a quantity >= 1."""
+def coerce_quantity(value: Any) -> int | float:
+    """Preserve positive decimal amounts."""
     try:
-        quantity = int(value)
-    except (TypeError, ValueError):
+        quantity = round(float(value), 4)
+    except (TypeError, ValueError, OverflowError):
         return 1
-    return max(1, quantity)
+    if not math.isfinite(quantity) or quantity <= 0:
+        return 1
+    return int(quantity) if quantity.is_integer() else quantity
 
 
-def meta_quantity(meta: Mapping[str, str]) -> int:
+def meta_quantity(meta: Mapping[str, str]) -> int | float:
     """Read the current quantity from an item-metadata record."""
     return coerce_quantity(
         meta.get("current_quantity", meta.get("total_quantity", meta.get("add_count", "1")))
@@ -234,7 +237,7 @@ def dedupe_rank_suggestions(entries: Sequence[Mapping[str, Any]], limit: int = 2
         item = str(entry.get("item", "")).strip()
         try:
             count = int(entry.get("count", 0) or 0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             count = 0
         last = str(entry.get("last", "")).strip()
         existing = by_norm.get(normalized)
@@ -499,3 +502,54 @@ def find_open_item_for_removal(
     if len(partial) == 1:
         return partial[0]  # type: ignore[return-value]
     return None
+
+# The same catalog drives dashboard suggestions and offline Assist routing.
+UNIT_LABELS = {
+    "each": "each", "lb": "lbs", "oz": "oz", "kg": "kg", "g": "g",
+    "bag": "bags", "box": "boxes", "bunch": "bunches", "gallon": "gallons",
+    "dozen": "dozen", "jar": "jars", "loaf": "loaves", "case": "cases",
+    "package": "packages", "pack": "packs", "can": "cans", "bottle": "bottles",
+    "carton": "cartons", "roll": "rolls", "liter": "liters", "pint": "pints",
+    "quart": "quarts", "head": "heads", "tub": "tubs", "stick": "sticks",
+}
+_GROUPS = {
+    "lb": "chicken|chicken breast|chicken breasts|chicken thighs|chicken wings|chicken drumsticks|chicken tenders|ground chicken|ground pork|ground beef|beef|steak|pork|pork chops|pork shoulder|pork loin|ribs|brisket|chuck roast|roast beef|deli ham|deli meat|ham|sirloin|ground turkey|salmon|shrimp|cod|tilapia|grapes|green beans|asparagus|cherries|peaches|plums|ginger",
+    "bunch": "banana|bananas|cilantro|parsley|green onions|scallions|radishes|kale|dill|mint|basil|celery|chard|collard greens",
+    "gallon": "milk|whole milk|skim milk|2% milk|1% milk|distilled water|spring water",
+    "dozen": "egg|eggs|brown eggs|large eggs",
+    "bag": "frozen broccoli|frozen vegetables|frozen peas|frozen corn|frozen berries|frozen fruit|frozen chicken strips|frozen chicken|frozen fries|french fries|tater tots|hash browns|chicken nuggets|potatoes|russet potatoes|baby potatoes|carrots|baby carrots|spinach|salad mix|lettuce mix|rice|brown rice|white rice|flour|sugar|brown sugar|powdered sugar|chips|tortilla chips|potato chips|pretzels|popcorn|almonds|walnuts|peanuts|cashews|chocolate chips|marshmallows|coffee|coffee beans|dog food|cat food|cat litter|ice|shredded cheese|mozzarella cheese|croutons|lentils|dried beans|bagels|hamburger buns|hot dog buns|rolls|frozen pizza rolls",
+    "box": "pasta|spaghetti|penne|rigatoni|macaroni|mac and cheese|lasagna noodles|cereal|oatmeal|crackers|granola bars|waffles|pancake mix|cake mix|brownie mix|baking soda|tea bags|tissues|trash bags|sandwich bags|freezer bags|aluminum foil|parchment paper|dishwasher tablets|dryer sheets|fruit snacks|rice mix|stuffing|cornstarch",
+    "jar": "pasta sauce|spaghetti sauce|marinara|marinara sauce|alfredo sauce|butter chicken sauce|salsa|pesto|peanut butter|almond butter|jam|jelly|pickles|olives|relish|mayonnaise|mayo|minced garlic|gravy|applesauce|honey",
+    "loaf": "bread|white bread|wheat bread|whole wheat bread|sandwich bread|sourdough|rye bread|french bread|garlic bread",
+    "case": "bottled water|water bottles|sparkling water|soda|pop|diet coke|seltzer",
+    "package": "cheese|cheddar|cheddar cheese|cream cheese|sliced cheese|bacon|sausage|hot dogs|brats|tortillas|butter|mushrooms|lunch meat|pepperoni|tofu|crab sticks|cookies|english muffins|pita bread|ravioli|gnocchi|ramen",
+    "pack": "paper towels|toilet paper|napkins|wipes|baby wipes|diapers|batteries|sponges|paper plates|razors|socks|gum|juice boxes",
+    "can": "black beans|kidney beans|pinto beans|chickpeas|refried beans|baked beans|diced tomatoes|crushed tomatoes|tomato paste|tomato sauce|soup|chicken noodle soup|tuna|canned corn|canned green beans|coconut milk|evaporated milk|condensed milk|pumpkin puree",
+    "bottle": "ketchup|mustard|bbq sauce|soy sauce|hot sauce|ranch|salad dressing|olive oil|vegetable oil|canola oil|vinegar|maple syrup|syrup|dish soap|hand soap|shampoo|conditioner|body wash|laundry detergent|bleach|fabric softener|lemon juice|apple juice",
+    "carton": "orange juice|almond milk|oat milk|soy milk|half and half|heavy cream|chicken broth|vegetable broth|beef broth|chicken stock|egg whites",
+    "tub": "sour cream|cottage cheese|greek yogurt|hummus|ice cream|margarine",
+    "head": "lettuce|cauliflower|cabbage|garlic|broccoli|romaine lettuce",
+    "each": "apples|apple|orange|oranges|avocado|avocados|lemon|lime|onion|cucumber|tomato|bell pepper|zucchini|watermelon|pineapple|mango|pear|sweet potato|eggplant|cantaloupe",
+}
+UNIT_DEFAULTS = {name: unit for unit, names in _GROUPS.items() for name in names.split("|")}
+_UNIT_WORDS = {**{v: k for k, v in UNIT_LABELS.items()}, **{k: k for k in UNIT_LABELS},
+               "pounds": "lb", "pound": "lb", "ounces": "oz", "ounce": "oz",
+               "items": "each", "item": "each", "kilograms": "kg", "grams": "g"}
+_NUMBERS = dict(zip("one two three four five six seven eight nine ten eleven twelve".split(), range(1, 13)))
+_NUMBERS.update({"a": 1, "an": 1, "half": 0.5})
+
+
+def unit_key(name):
+    return " ".join(name.lower().split())
+
+
+def parse_measure(name):
+    """Require a unit so product names such as 2% milk and 7 Up survive."""
+    match = re.fullmatch(r"(\d+(?:\.\d+)?|[a-z]+)\s+([a-z]+)\s+(?:of\s+)?(.+)", name, re.I)
+    if match:
+        count, word, food = match.groups()
+        unit = _UNIT_WORDS.get(word.lower())
+        number = _NUMBERS.get(count.lower(), count if count[0].isdigit() else None)
+        if unit and number and (count.lower() not in ("a", "an") or " of " in name.lower() or unit == "dozen"):
+            return food, coerce_quantity(number), unit
+    return name, None, ""

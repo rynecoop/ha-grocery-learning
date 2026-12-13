@@ -26,6 +26,7 @@ export function moveItemToCompleted(state, itemRef) {
         item_ref: item.item_ref,
         summary: item.summary,
         quantity: item.quantity || 1,
+        unit: item.unit || "each",
         description: item.description,
         list_entity: "internal:completed",
       });
@@ -64,7 +65,7 @@ export function updateItemLocal(state, itemRef, updates = {}) {
   if (!state) return false;
   const nextSummary = String(updates.summary || "").trim();
   const nextCategory = String(updates.targetCategory || "").trim();
-  const nextQuantity = Math.max(1, Number.parseInt(updates.quantity ?? 1, 10) || 1);
+  const nextQuantity = Number(updates.quantity) > 0 ? Number(updates.quantity) : 1;
   let targetItem = null;
   let sourceGroup = null;
   for (const group of state.groups || []) {
@@ -82,12 +83,14 @@ export function updateItemLocal(state, itemRef, updates = {}) {
       completedItem.summary = nextSummary;
     }
     completedItem.quantity = nextQuantity;
+    if (updates.unit) completedItem.unit = updates.unit;
     return true;
   }
   if (nextSummary) {
     targetItem.summary = nextSummary;
   }
   targetItem.quantity = nextQuantity;
+  if (updates.unit) targetItem.unit = updates.unit;
   if (nextCategory && nextCategory !== targetItem.category) {
     const moved = recategorizeItemLocal(state, itemRef, nextCategory);
     if (!moved) return false;

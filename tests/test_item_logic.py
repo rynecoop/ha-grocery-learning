@@ -704,3 +704,22 @@ class FindOpenItemForRemovalTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SmartUnitsTests(unittest.TestCase):
+    def test_voice_measures(self):
+        for text, expected in [
+            ("three pounds of chicken breast", ("chicken breast", 3, "lb")),
+            ("2 bags of frozen broccoli", ("frozen broccoli", 2, "bag")),
+            ("1.5 lbs chicken", ("chicken", 1.5, "lb")),
+            ("2% milk", ("2% milk", None, "")),
+            ("7 Up", ("7 Up", None, "")),
+        ]:
+            self.assertEqual(item_logic.parse_measure(text), expected)
+
+    def test_catalog(self):
+        self.assertGreater(len(item_logic.UNIT_DEFAULTS), 200)
+        self.assertEqual(item_logic.UNIT_DEFAULTS["eggs"], "dozen")
+        self.assertEqual(item_logic.UNIT_DEFAULTS["potatoes"], "bag")
+        self.assertEqual(item_logic.coerce_quantity("0.5"), 0.5)
+        self.assertEqual(item_logic.coerce_quantity("nan"), 1)

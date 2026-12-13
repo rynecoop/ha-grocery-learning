@@ -896,8 +896,8 @@ class LocalListAssistPanel extends LitElement {
     applyMoveItemToCompleted(this._state, itemRef);
   }
 
-  updateItemLocal(itemRef, summary, targetCategory, quantity) {
-    applyUpdateItemLocal(this._state, itemRef, { summary, targetCategory, quantity });
+  updateItemLocal(itemRef, summary, targetCategory, quantity, unit) {
+    applyUpdateItemLocal(this._state, itemRef, { summary, targetCategory, quantity, unit });
   }
 
   switchListLocal(listId) {
@@ -907,7 +907,11 @@ class LocalListAssistPanel extends LitElement {
   // --- actions ---
   async addItem() {
     const item = (this._drafts.quickAdd || "").trim();
-    const quantity = Math.max(1, Number.parseInt(this._drafts.quickAddQty || "1", 10) || 1);
+    const quantity = Number(this._drafts.quickAddQty);
+    if (!Number.isFinite(quantity) || quantity <= 0) return;
+    const unit = this._quickUnit();
+    const remember_unit = !!this._drafts.quickUnit;
+    this._drafts.quickUnit = "";
     if (!item) return;
     this.closeSuggest();
     this._drafts.quickAdd = "";
@@ -916,7 +920,7 @@ class LocalListAssistPanel extends LitElement {
     await this.act({
       action: "add_item",
       item,
-      quantity,
+      quantity, unit, remember_unit,
       list_id: this.currentListId(),
       actor_user_id: this._hass?.user?.id || "",
       actor_name: this._hass?.user?.display_name || this._hass?.user?.name || "",
@@ -1063,6 +1067,7 @@ class LocalListAssistPanel extends LitElement {
   }
 
   onQuickAddInput(value) {
+    this._drafts.quickUnit = "";
     this.updateDraft("quickAdd", value);
     this._suggestOpen = true;
     this._suggestIndex = -1;
@@ -1143,6 +1148,7 @@ class LocalListAssistPanel extends LitElement {
 
   async selectSuggestion(item) {
     this.closeSuggest();
+    this._drafts.quickUnit = "";
     this._drafts.quickAdd = String(item || "");
     this.requestUpdate();
     await this.updateComplete;
@@ -1229,6 +1235,7 @@ class LocalListAssistPanel extends LitElement {
     }
     this._drafts[`summary:${key}`] = item.summary ?? "";
     this._drafts[`quantity:${key}`] = String(item.quantity || 1);
+    delete this._drafts[`unit:${key}`];
     this._drafts[`category:${key}`] = item.category || "";
     this._openEditorKey = key;
     this.updateComplete.then(() => {
@@ -1261,7 +1268,9 @@ class LocalListAssistPanel extends LitElement {
   async saveItem(item) {
     const key = this.editorKey(item);
     const nextSummary = (this._drafts[`summary:${key}`] || "").trim();
-    const nextQuantity = Math.max(1, Number.parseInt(this._drafts[`quantity:${key}`] || "1", 10) || 1);
+    const nextQuantity = Number(this._drafts[`quantity:${key}`]);
+    if (!Number.isFinite(nextQuantity) || nextQuantity <= 0) return;
+    const unit = this._drafts[`unit:${key}`] || item.unit || "each";
     const target = this._drafts[`category:${key}`] || item.category || "";
     if (!target || !nextSummary) return;
     this._openEditorKey = "";
@@ -1272,11 +1281,11 @@ class LocalListAssistPanel extends LitElement {
         list_id: this.currentListId(),
         item: item.item_ref,
         summary: nextSummary,
-        quantity: nextQuantity,
+        quantity: nextQuantity, unit, remember_unit: !!this._drafts[`unit:${key}`],
         target_category: target,
         learn: true,
       },
-      () => this.updateItemLocal(item.item_ref, nextSummary, target, nextQuantity)
+      () => this.updateItemLocal(item.item_ref, nextSummary, target, nextQuantity, unit)
     );
   }
 
@@ -1293,7 +1302,9 @@ class LocalListAssistPanel extends LitElement {
   async saveCompletedItem(item) {
     const key = this.editorKey(item);
     const nextSummary = (this._drafts[`summary:${key}`] || "").trim();
-    const nextQuantity = Math.max(1, Number.parseInt(this._drafts[`quantity:${key}`] || "1", 10) || 1);
+    const nextQuantity = Number(this._drafts[`quantity:${key}`]);
+    if (!Number.isFinite(nextQuantity) || nextQuantity <= 0) return;
+    const unit = this._drafts[`unit:${key}`] || item.unit || "each";
     if (!nextSummary) return;
     this._openEditorKey = "";
     await this.actFast(
@@ -1303,9 +1314,9 @@ class LocalListAssistPanel extends LitElement {
         list_id: this.currentListId(),
         item: item.item_ref,
         summary: nextSummary,
-        quantity: nextQuantity,
+        quantity: nextQuantity, unit, remember_unit: !!this._drafts[`unit:${key}`],
       },
-      () => this.updateItemLocal(item.item_ref, nextSummary, "", nextQuantity)
+      () => this.updateItemLocal(item.item_ref, nextSummary, "", nextQuantity, unit)
     );
   }
 
@@ -1791,7 +1802,7 @@ class LocalListAssistPanel extends LitElement {
             <strong>${item.summary}</strong>
           </div>
           <div class="item-pills">
-            <span class=${"pill quantity-badge" + (qty > 1 ? " quantity-multiple" : "")} aria-label=${"Quantity " + qty}>×${qty}</span>
+            <span class=${"pill quantity-badge" + (qty > 1 ? " quantity-multiple" : "")} aria-label=${"Quantity " + this._amount(item)}>${this._amount(item)}</span>
             <span class="pill">${item.category_display}</span>
           </div>
         </div>
@@ -1801,10 +1812,11 @@ class LocalListAssistPanel extends LitElement {
             @click=${(e) => e.stopPropagation()}
             @input=${(e) => this.updateDraft(`summary:${key}`, e.target.value)}
             @keydown=${(e) => { if (e.key === "Enter") { e.preventDefault(); this.saveItem(item); } }} />
-          <input id="quantity-${key}" class="input edit-qty" type="number" min="1" step="1" inputmode="numeric"
+          <input id="quantity-${key}" class="input edit-qty" type="number" min="0.0001" step="any" inputmode="decimal"
             .value=${live(this._drafts[`quantity:${key}`] ?? String(item.quantity || 1))}
             @click=${(e) => e.stopPropagation()}
             @input=${(e) => this.updateDraft(`quantity:${key}`, e.target.value)} />
+          ${this._unitSelect(`unit:${key}`, this._drafts[`unit:${key}`] || item.unit || "each", Number(this._drafts[`quantity:${key}`] || qty))}
           <select class="select cat-select" .value=${live(this._drafts[`category:${key}`] || item.category || "")}
             @click=${(e) => e.stopPropagation()}
             @change=${(e) => this.updateDraft(`category:${key}`, e.target.value)}>
@@ -1827,7 +1839,7 @@ class LocalListAssistPanel extends LitElement {
               @change=${(e) => { if (!e.target.checked) this.restoreCompleted(item); }} />
             <strong>${item.summary}</strong>
           </label>
-          ${qty > 1 ? html`<span class="pill ghost-pill">Qty ${qty}</span>` : nothing}
+          ${qty !== 1 || (item.unit && item.unit !== "each") ? html`<span class="pill ghost-pill">${this._amount(item)}</span>` : nothing}
         </div>
         <div class="small meta-line">${item.description || ""}</div>
         <div class=${"editor" + (editorOpen ? " open" : "")}>
@@ -1835,20 +1847,56 @@ class LocalListAssistPanel extends LitElement {
             @click=${(e) => e.stopPropagation()}
             @input=${(e) => this.updateDraft(`summary:${key}`, e.target.value)}
             @keydown=${(e) => { if (e.key === "Enter") { e.preventDefault(); this.saveCompletedItem(item); } }} />
-          <input id="quantity-${key}" class="input edit-qty" type="number" min="1" step="1" inputmode="numeric"
+          <input id="quantity-${key}" class="input edit-qty" type="number" min="0.0001" step="any" inputmode="decimal"
             .value=${live(this._drafts[`quantity:${key}`] ?? String(item.quantity || 1))}
             @click=${(e) => e.stopPropagation()}
             @input=${(e) => this.updateDraft(`quantity:${key}`, e.target.value)} />
+          ${this._unitSelect(`unit:${key}`, this._drafts[`unit:${key}`] || item.unit || "each", Number(this._drafts[`quantity:${key}`] || qty))}
           <button class="btn" @click=${(e) => { e.stopPropagation(); this.saveCompletedItem(item); }}>Save</button>
         </div>
       </div>`;
   }
 
+  _quickUnit() {
+    const key = (this._drafts.quickAdd || "").trim().toLowerCase().replace(/\s+/g, " ");
+    const unit = this._drafts.quickUnit || this._state.unit_preferences?.[key] || this._state.unit_defaults?.[key];
+    return typeof unit === "string" ? unit : "each";
+  }
+
+  _amount(item) {
+    const qty = Number(item.quantity || 1);
+    const unit = item.unit || "each";
+    return unit === "each" ? "×" + qty : qty + " " + (qty === 1 ? unit : this._state.unit_labels?.[unit] || unit);
+  }
+
+  _unitSelect(key, unit, qty) {
+    return html`<select class="select measure-unit" aria-label="Unit"
+      @click=${e => e.stopPropagation()}
+      @change=${e => { this.updateDraft(key, e.target.value); this.requestUpdate(); }}>
+      ${Object.entries(this._state.unit_labels || {each:"each"}).map(([id, plural]) =>
+        html`<option value=${id} .selected=${live(id === unit)}>${qty === 1 ? id : plural}</option>`)}
+    </select>`;
+  }
+
+  _step(unit) {
+    return unit === "lb" || unit === "kg" ? 0.5 : 1;
+  }
+
   _quickAddQuantityInput() {
-    return html`<input id="quickAddQty" class="input qty-input" type="number" min="1" step="1" inputmode="numeric" placeholder="Qty" aria-label="Quantity"
-      .value=${live(this._drafts.quickAddQty || "1")}
-      @input=${(e) => this.updateDraft("quickAddQty", e.target.value)}
-      @keydown=${(e) => { if (e.key === "Enter") { e.preventDefault(); this.addItem(); } }} />`;
+    const unit = this._quickUnit();
+    const qty = Number(this._drafts.quickAddQty || 1);
+    const step = this._step(unit);
+    const setQty = value => { this.updateDraft("quickAddQty", String(value)); this.requestUpdate(); };
+    return html`<div class="measure">
+      <button class="btn compact" aria-label="Decrease amount" ?disabled=${qty <= step}
+        @click=${() => setQty(+(qty - step).toFixed(4))}>−</button>
+      <input id="quickAddQty" class="input qty-input" type="number" min="0.0001" step="any" inputmode="decimal" placeholder="Qty" aria-label="Quantity"
+        .value=${live(this._drafts.quickAddQty ?? "1")}
+        @input=${e => setQty(e.target.value)}
+        @keydown=${e => { if (e.key === "Enter") { e.preventDefault(); this.addItem(); } }} />
+      <button class="btn compact" aria-label="Increase amount" @click=${() => setQty(+(qty + step).toFixed(4))}>+</button>
+      ${this._unitSelect("quickUnit", unit, qty)}
+    </div>`;
   }
 
   _suggestDropdown() {
@@ -3049,7 +3097,8 @@ class LocalListAssistPanel extends LitElement {
   }
 
   async changeShoppingQuantity(item, delta) {
-    const quantity = Math.max(1, Number(item.quantity || 1) + delta);
+    const quantity = +(Number(item.quantity || 1) + delta * this._step(item.unit)).toFixed(4);
+    if (quantity <= 0) return;
     if (quantity === Number(item.quantity || 1) || !item.category) return;
     await this.actFast({ action: "update_item", list_entity: item.list_entity,
       list_id: this.currentListId(), item: item.item_ref, summary: item.summary,
@@ -3064,10 +3113,10 @@ class LocalListAssistPanel extends LitElement {
       <button class="shop-item" @click=${() => this.completeItem(item)} aria-label=${"Check off " + item.summary + ", quantity " + qty + (item.description ? ". " + item.description : "")}>
         <span class="shop-check" aria-hidden="true"></span>
         <span class="shop-name"><span>${item.summary}</span>${item.description ? html`<span class="shop-attribution">${item.description}</span>` : nothing}</span>
-        <span class=${"pill quantity-badge" + (qty > 1 ? " quantity-multiple" : "")} aria-label=${"Quantity " + qty}>×${qty}</span>
+        <span class=${"pill quantity-badge" + (qty > 1 ? " quantity-multiple" : "")} aria-label=${"Quantity " + this._amount(item)}>${this._amount(item)}</span>
       </button>
       <div class="shop-quantity-controls" role="group" aria-label=${"Adjust quantity for " + item.summary}>
-        <button class="btn compact" aria-label=${"Decrease quantity for " + item.summary} ?disabled=${qty <= 1} @click=${() => this.changeShoppingQuantity(item, -1)}>−</button>
+        <button class="btn compact" aria-label=${"Decrease quantity for " + item.summary} ?disabled=${qty <= this._step(item.unit)} @click=${() => this.changeShoppingQuantity(item, -1)}>−</button>
         <button class="btn compact" aria-label=${"Increase quantity for " + item.summary} @click=${() => this.changeShoppingQuantity(item, 1)}>+</button>
       </div>
       </div>`;
@@ -3596,7 +3645,20 @@ class LocalListAssistPanel extends LitElement {
     .shop-title { font-size: 18px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .shop-progress { height: 6px; border-radius: 999px; background: var(--lla-surface-2); overflow: hidden; margin: 4px 2px 14px; }
     .shop-progress-fill { height: 100%; background: var(--accent); transition: width 220ms ease; }
-    .shop-add { display: flex; gap: 8px; margin-bottom: 16px; }
+    .measure { display:flex; gap:4px; align-items:center; max-width:100%; }
+    .measure .qty-input { width:64px; flex:0 1 64px; min-width:44px; padding:6px; appearance:textfield; }
+    .measure .qty-input::-webkit-inner-spin-button { appearance:none; }
+    .measure .btn { padding:0; min-width:38px; min-height:44px; font-size:20px; }
+    .measure-unit { width:100px; min-height:44px; padding:4px; flex:0 1 100px; }
+    .quick-add-row .quick-add-field, .shop-add .quick-add-field { flex:1 1 190px; }
+    @media(max-width:600px) {
+      .quick-add-row .quick-add-field, .shop-add .quick-add-field { flex-basis:100%; }
+      .measure { flex:1 1 170px; min-width:0; }
+      .measure .measure-unit { min-width:54px; width:0; flex:1; }
+      .measure .btn { min-width:32px; }
+      .measure .qty-input { flex-basis:48px; }
+    }
+    .shop-add { display: flex; flex-wrap:wrap; gap: 8px; margin-bottom: 16px; }
     .shop-section { margin-bottom: 14px; }
     .shop-cat { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;
       background: transparent; border: none; text-align: left; cursor: pointer; font: inherit;

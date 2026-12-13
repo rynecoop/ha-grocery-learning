@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.39.0
+- Grocery lists suggest units locally as you type. Change the dropdown when adding or editing to remember your choice for that item across devices on the same list.
+- Enter decimals or use half-pound and half-kilogram steps. Other units step by one. Existing entries retain their original counts. Different units stay on separate lines.
+- Try “add three pounds of chicken breast to the grocery list” with Assist. Explicit measures override defaults for that entry.
+
 ## 0.38.0
 - Remove items by voice. Say "remove milk from the grocery list", "take batteries off the shopping list", or "cross off eggs from my list" and the item is checked off, exactly as if you had ticked it in the app, so it can still be restored or cleared with the rest of your completed items. If you say "my list" without naming one, the grocery list is checked first and then your other lists; if you name a list, that list is checked on its own first; an exact match always wins, so "remove milk" won't check off "almond milk" when plain milk is on the list, and a loose match is only used when there is exactly one candidate, so nothing is removed on a guess.
 - Voice phrases now update themselves. If you have already installed the voice phrases, upgrading rewrites them with the new remove commands; there is no need to click Install Voice Phrases again. If you never installed them, nothing is added.

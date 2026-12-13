@@ -72,6 +72,7 @@ from .matching import normalize_voice_list_name, resolve_list_id_from_voice_name
 from .list_templates import categories_for_template, template_presets
 from .multilist_ops import archive_list as apply_archive_list, delete_archived_list as apply_delete_archived_list, restore_archived_list as apply_restore_archived_list
 from .item_logic import (
+    UNIT_DEFAULTS, UNIT_LABELS, parse_measure, unit_key,
     canonical_item_phrase as _canonical_item_phrase,
     category_for_term as _category_for_term,
     clean_suggestion_display as _clean_suggestion_display,
@@ -188,7 +189,9 @@ FORGET_SCHEMA = vol.Schema(
 ROUTE_ITEM_SCHEMA = vol.Schema(
     {
         vol.Required("item"): cv.string,
-        vol.Optional("quantity", default=1): vol.Coerce(int),
+        vol.Optional("quantity", default=1): vol.Coerce(float),
+        vol.Optional("unit", default=""): vol.In(["", *UNIT_LABELS]),
+        vol.Optional("remember_unit", default=False): cv.boolean,
         vol.Optional("list_id", default=""): cv.string,
         vol.Optional("source_list", default=""): cv.string,
         vol.Optional("source_list_name", default=""): cv.string,
@@ -209,7 +212,9 @@ ROUTE_ITEM_SCHEMA = vol.Schema(
 ADD_TO_LIST_SCHEMA = vol.Schema(
     {
         vol.Required("item"): cv.string,
-        vol.Optional("quantity", default=1): vol.Coerce(int),
+        vol.Optional("quantity", default=1): vol.Coerce(float),
+        vol.Optional("unit", default=""): vol.In(["", *UNIT_LABELS]),
+        vol.Optional("remember_unit", default=False): cv.boolean,
         vol.Optional("list_name", default=""): cv.string,
         vol.Optional("list_id", default=""): cv.string,
         vol.Optional("source", default="service_call"): cv.string,
@@ -1531,7 +1536,7 @@ async def _async_setup_runtime(hass: HomeAssistant) -> None:
         meta_map: dict[str, dict[str, str]] = hass.data[DOMAIN].get("item_meta", {})
         return dict(meta_map.get(_item_meta_key(list_entity, normalized_item), {}))
 
-    def _quantity_for_item(item: Mapping[str, Any]) -> int:
+    def _quantity_for_item(item: Mapping[str, Any]) -> int | float:
         return _coerce_quantity(item.get("quantity", 1))
 
     def _build_description_from_meta(meta: Mapping[str, str], fallback: str) -> str:
@@ -1605,7 +1610,7 @@ async def _async_setup_runtime(hass: HomeAssistant) -> None:
         item_summary: str,
         call: ServiceCall,
         source_override: str | None = None,
-        quantity: int = 1,
+        quantity: int | float = 1,
     ) -> None:
         normalized_item = _normalize_term(item_summary)
         if not normalized_item:
@@ -1804,6 +1809,7 @@ async def _async_setup_runtime(hass: HomeAssistant) -> None:
                         "item_ref": str(item.get("id", "")).strip() or summary,
                         "summary": summary,
                         "quantity": _quantity_for_item(item),
+                        "unit": item.get("unit", "each"),
                         "description": _display_description(_internal_list_entity(category), summary, description),
                         "list_entity": _internal_list_entity(category),
                         "category": category,
@@ -1830,6 +1836,7 @@ async def _async_setup_runtime(hass: HomeAssistant) -> None:
                     "item_ref": str(item.get("id", "")).strip() or summary,
                     "summary": summary,
                     "quantity": _quantity_for_item(item),
+                    "unit": item.get("unit", "each"),
                     "description": _display_description(_internal_list_entity(category), summary, description),
                     "list_entity": "internal:completed",
                 }
@@ -1890,6 +1897,9 @@ async def _async_setup_runtime(hass: HomeAssistant) -> None:
             },
             "activity": _activity_payload(),
             "frequent_items": _frequent_payload(exclude_normalized),
+            "unit_labels": UNIT_LABELS,
+            "unit_defaults": UNIT_DEFAULTS if list_id == "default" or _looks_like_grocery_list(str(list_obj.get("name", ""))) else {},
+            "unit_preferences": list_obj.get("unit_preferences", {}),
             "meals": _meals_payload(),
             "meal_categories": _meal_categories_payload(),
             "meal_plan": _meal_plan_payload(),
@@ -1910,7 +1920,8 @@ async def _async_setup_runtime(hass: HomeAssistant) -> None:
         raw_item = str(call.data.get("item", "")).strip()
         if not raw_item:
             return
-        display_item = _display_item_summary(raw_item) or raw_item
+        food, measured_qty, measured_unit = parse_measure(raw_item)
+        display_item = _display_item_summary(food) or food
         source_list = str(call.data.get("source_list", "")).strip()
         source_list_name = str(call.data.get("source_list_name", "")).strip()
         remove_from_source = bool(call.data.get("remove_from_source", False))
@@ -1955,6 +1966,15 @@ async def _async_setup_runtime(hass: HomeAssistant) -> None:
         list_name = str(list_obj.get("name", "")).strip()
         smart_grocery_mode = active_list_id == "default" or _looks_like_grocery_list(list_name)
 
+        prefs = list_obj.setdefault("unit_preferences", {})
+        key = unit_key(display_item)
+        default = UNIT_DEFAULTS.get(key, "each") if smart_grocery_mode else "each"
+        unit = measured_unit or call.data.get("unit") or prefs.get(key, default)
+        if measured_qty is not None:
+            quantity = measured_qty
+        elif call.data.get("remember_unit") and call.data.get("unit"):
+            prefs[key] = unit
+
         terms_obj: LearnedTerms = hass.data[DOMAIN]["terms"]
         category = _get_category_for_term(terms_obj, normalized) if (categories and smart_grocery_mode) else "other"
         if categories and category not in categories:
@@ -1969,6 +1989,7 @@ async def _async_setup_runtime(hass: HomeAssistant) -> None:
                 item
                 for item in items
                 if str(item.get("status", "")).strip() == "needs_action"
+                and item.get("unit", "each") == unit
                 and _normalize_term(str(item.get("summary", "")).strip()) == normalized
             ),
             None,
@@ -1977,7 +1998,7 @@ async def _async_setup_runtime(hass: HomeAssistant) -> None:
         if duplicate_item and not allow_duplicate:
             dup_category = str(duplicate_item.get("category", "")).strip() or category
             dup_entity = _internal_list_entity(dup_category)
-            duplicate_item["quantity"] = _quantity_for_item(duplicate_item) + quantity
+            duplicate_item["quantity"] = _coerce_quantity(_quantity_for_item(duplicate_item) + quantity)
             _record_frequent(display_item, normalized)
             await _record_item_meta(dup_entity, display_item, call, quantity=quantity)
             duplicate_item["description"] = _description_with_existing_meta(
@@ -2005,6 +2026,7 @@ async def _async_setup_runtime(hass: HomeAssistant) -> None:
                 "status": "needs_action",
                 "description": description,
                 "quantity": quantity,
+                "unit": unit,
             }
         )
         _record_frequent(display_item, normalized)
@@ -2249,6 +2271,8 @@ async def _async_setup_runtime(hass: HomeAssistant) -> None:
                         "interactive_duplicate": True,
                         "allow_duplicate": False,
                         "quantity": quantity,
+                        "unit": payload.get("unit", ""),
+                        "remember_unit": bool(payload.get("remember_unit")),
                         "list_id": target_list_id,
                         "actor_user_id": request_user_id,
                         "actor_name": actor_name,
@@ -2745,6 +2769,11 @@ async def _async_setup_runtime(hass: HomeAssistant) -> None:
                 old_category = str(found_internal.get("category", "other")).strip() or "other"
                 found_internal["summary"] = next_summary
                 found_internal["quantity"] = next_quantity
+                unit = str(payload.get("unit", ""))
+                if unit in UNIT_LABELS:
+                    found_internal["unit"] = unit
+                    if payload.get("remember_unit"):
+                        list_obj.setdefault("unit_preferences", {})[unit_key(next_summary)] = unit
                 if target_category:
                     found_internal["category"] = target_category
                 _move_item_meta_entry(
@@ -3975,6 +4004,8 @@ async def _async_setup_runtime(hass: HomeAssistant) -> None:
             {
                 "item": item,
                 "quantity": quantity,
+                "unit": call.data.get("unit", ""),
+                "remember_unit": call.data.get("remember_unit", False),
                 "source": source,
                 "source_list_name": resolved_list_name,
                 "allow_duplicate": bool(call.data.get("allow_duplicate", False)),

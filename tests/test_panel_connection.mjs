@@ -811,3 +811,27 @@ test("Unusually large originals are rejected before decoding or uploading", asyn
   assert.equal(result.decoded, false);
   assert.match(result.error, /under 100 MB/);
 });
+
+test("Smart units follow typing, decimal steps and manual overrides", async t => {
+  const page = await autocompleteFixture(t, { viewport: { width: 320, height: 740 } });
+  await page.evaluate(() => { const read = conn.read; conn.read = () => ({ ...read(),
+    unit_defaults: { chicken: "lb", potatoes: "bag" },
+    unit_preferences: { potatoes: "lb" },
+    unit_labels: { each: "each", lb: "lbs", bag: "bags" },
+  }); Object.assign(panel._state, conn.read()); });
+  const input = page.locator("#quickAdd");
+  const unit = page.locator(".measure-unit").first();
+  await input.fill("Chicken");
+  assert.equal(await unit.inputValue(), "lb");
+  await page.getByLabel("Increase amount").click();
+  assert.equal(await page.locator("#quickAddQty").inputValue(), "1.5");
+  await input.press("Enter");
+  await flush(page);
+  await input.fill("Potatoes");
+  assert.equal(await unit.inputValue(), "lb");
+  await unit.selectOption("bag");
+  await input.press("Enter");
+  await flush(page);
+  assert.deepEqual(await page.evaluate(() => adds.map(a => [a.quantity, a.unit, a.remember_unit])),
+    [[1.5, "lb", false], [1, "bag", true]]);
+});

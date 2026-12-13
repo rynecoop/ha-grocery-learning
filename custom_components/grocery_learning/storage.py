@@ -9,6 +9,7 @@ from homeassistant.helpers.storage import Store
 
 _DATE_KEY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
+from .item_logic import coerce_quantity, UNIT_LABELS
 from .const import DEFAULT_CATEGORIES, STORAGE_KEY, STORAGE_VERSION
 
 
@@ -149,10 +150,8 @@ class GroceryLearningStore:
                         status = str(item.get("status", "needs_action")).strip().lower()
                         if status not in {"needs_action", "completed"}:
                             status = "needs_action"
-                        try:
-                            quantity = max(1, int(item.get("quantity", 1) or 1))
-                        except (TypeError, ValueError):
-                            quantity = 1
+                        quantity = coerce_quantity(item.get("quantity", 1))
+                        unit = str(item.get("unit", "each"))
                         items_clean.append(
                             {
                                 "id": item_id,
@@ -161,6 +160,7 @@ class GroceryLearningStore:
                                 "status": status,
                                 "description": str(item.get("description", "")).strip(),
                                 "quantity": quantity,
+                                "unit": unit if unit in UNIT_LABELS else "each",
                             }
                         )
                 cleaned_lists[normalized_id] = {
@@ -179,6 +179,10 @@ class GroceryLearningStore:
                     "color": str(list_obj.get("color", _default_list_color(normalized_id))).strip() or _default_list_color(normalized_id),
                     "categories": category_order,
                     "items": items_clean,
+                    "unit_preferences": {
+                        name: unit for name, unit in list_obj["unit_preferences"].items()
+                        if isinstance(unit, str) and unit in UNIT_LABELS
+                    } if isinstance(list_obj.get("unit_preferences"), dict) else {},
                 }
             return cleaned_lists
 

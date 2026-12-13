@@ -43,6 +43,7 @@ if "homeassistant" not in sys.modules:
 
 
 const_module = _load_module("custom_components.grocery_learning.const", "custom_components/grocery_learning/const.py")
+_load_module("custom_components.grocery_learning.item_logic", "custom_components/grocery_learning/item_logic.py")
 storage_module = _load_module("custom_components.grocery_learning.storage", "custom_components/grocery_learning/storage.py")
 
 LearnedTerms = storage_module.LearnedTerms
@@ -82,13 +83,14 @@ class StorageTests(unittest.TestCase):
                     "lists": {
                         "weekend": {
                             "name": "Weekend",
+                            "unit_preferences": {"chicken": "lb"},
                             "voice_entity": "todo.lla_weekend",
                             "voice_alias_entities": ["todo.lla_alias_weekend", "", 5],
                             "voice_aliases": [" Week End ", "", "weekend"],
                             "categories": ["Errands", "Completed"],
                             "color": "",
                             "items": [
-                                {"id": "1", "summary": "Paint", "category": "errands", "status": "needs_action", "description": "typed"},
+                                {"id": "1", "summary": "Paint", "quantity": 0.5, "unit": "gallon", "category": "errands", "status": "needs_action", "description": "typed"},
                                 {"id": "2", "summary": "", "category": "errands", "status": "completed"},
                             ],
                         }
@@ -117,6 +119,9 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(weekend["categories"], ["errands", "other"])
         self.assertEqual(len(weekend["items"]), 1)
         self.assertEqual(weekend["items"][0]["summary"], "Paint")
+        self.assertEqual(weekend["items"][0]["quantity"], 0.5)
+        self.assertEqual(weekend["items"][0]["unit"], "gallon")
+        self.assertEqual(weekend["unit_preferences"], {"chicken": "lb"})
         self.assertIn("trip", result["archived_lists"])
         archived = result["archived_lists"]["trip"]
         self.assertEqual(archived["voice_aliases"], ["Travel list"])
