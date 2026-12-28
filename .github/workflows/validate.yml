@@ -80,5 +80,12 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m pip install "homeassistant==${{ matrix.homeassistant }}" Pillow
-      - run: python tests/runtime_smoke.py
+      - name: Install Home Assistant in an isolated virtual environment
+        run: |
+          python -m venv "$RUNNER_TEMP/lla-runtime"
+          source "$RUNNER_TEMP/lla-runtime/bin/activate"
+          python -m pip install "homeassistant==${{ matrix.homeassistant }}" Pillow
+      - name: Run real Home Assistant runtime smoke test
+        run: |
+          source "$RUNNER_TEMP/lla-runtime/bin/activate"
+          python tests/runtime_smoke.py

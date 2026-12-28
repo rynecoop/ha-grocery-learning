@@ -1,5 +1,6 @@
 """Exercise real HA setup and authenticated dashboard in a disposable config."""
 import asyncio
+import logging
 from pathlib import Path
 import shutil
 import socket
@@ -8,6 +9,8 @@ import tempfile
 import aiohttp
 from homeassistant import loader
 from homeassistant.auth.const import GROUP_ID_ADMIN
+from homeassistant.components.frontend import DATA_PANELS
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.bootstrap import async_from_config_dict
 from homeassistant.core import HomeAssistant
 
@@ -31,14 +34,20 @@ async def run():
                 "input_boolean": {}, "input_number": {}, "input_select": {},
                 "grocery_learning": {},
             }, hass)
-            assert configured is not None
+            assert configured is not None, "Home Assistant bootstrap failed"
+            required = {"http", "websocket_api", "frontend", "panel_custom", "grocery_learning"}
+            missing = required.difference(hass.config.components)
+            assert not missing, f"Home Assistant did not load required integrations: {sorted(missing)}"
             await hass.async_start()
             flow = await hass.config_entries.flow.async_init("grocery_learning", context={"source": "user"})
             assert flow["type"] == "form", flow
             result = await hass.config_entries.flow.async_configure(flow["flow_id"], {"dashboard_name": "Local List Assist", "categories": "produce,dairy"})
             assert result["type"] == "create_entry", result
             await hass.async_block_till_done()
+            entries = hass.config_entries.async_entries("grocery_learning")
+            assert len(entries) == 1 and entries[0].state is ConfigEntryState.LOADED, entries
             assert hass.data["grocery_learning"]["runtime_ready"]
+            assert "grocery-app" in hass.data.get(DATA_PANELS, {}), "Sidebar panel not registered"
             assert hass.services.has_service("grocery_learning", "add_to_list")
             user = await hass.auth.async_create_user("Lab admin", group_ids=[GROUP_ID_ADMIN])
             refresh = await hass.auth.async_create_refresh_token(user, client_id="http://localhost/lla-lab")
@@ -57,4 +66,5 @@ async def run():
             await hass.async_stop(force=True)
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
     asyncio.run(run())
