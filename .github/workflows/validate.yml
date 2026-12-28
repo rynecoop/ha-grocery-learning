@@ -11,17 +11,17 @@ permissions:
   contents: read
 
 jobs:
-  validate-hacs:
+  application-tests:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v5
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.13"
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: "22"
       - name: Check for byte-order marks
@@ -55,7 +55,12 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Run panel browser tests
         run: node --test tests/test_panel_connection.mjs
+  validate-hacs:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
       - name: HACS validation
         uses: hacs/action@main
         with:
           category: integration
+          comment: false
