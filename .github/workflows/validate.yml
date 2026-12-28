@@ -11,17 +11,17 @@ permissions:
   contents: read
 
 jobs:
-  validate-hacs:
+  application-tests:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v5
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.13"
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: "22"
       - name: Check for byte-order marks
@@ -55,7 +55,37 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Run panel browser tests
         run: node --test tests/test_panel_connection.mjs
+  validate-hacs:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
       - name: HACS validation
         uses: hacs/action@main
         with:
           category: integration
+          comment: false
+  runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - homeassistant: "2026.1.0"
+            python: "3.13"
+          - homeassistant: "2026.12.3"
+            python: "3.14"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install Home Assistant in an isolated virtual environment
+        run: |
+          python -m venv "$RUNNER_TEMP/lla-runtime"
+          source "$RUNNER_TEMP/lla-runtime/bin/activate"
+          python -m pip install "homeassistant==${{ matrix.homeassistant }}" Pillow
+      - name: Run real Home Assistant runtime smoke test
+        run: |
+          source "$RUNNER_TEMP/lla-runtime/bin/activate"
+          python tests/runtime_smoke.py

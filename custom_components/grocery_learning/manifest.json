@@ -1,6 +1,9 @@
 {
   "domain": "grocery_learning",
   "name": "Local List Assist",
+  "categories": [
+    "productivity_information.shopping_groceries"
+  ],
   "codeowners": [
     "@rynecoop"
   ],
