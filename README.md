@@ -95,6 +95,39 @@ The panel follows your Home Assistant theme, so it looks at home in light, dark,
 4. Add `Local List Assist`.
 5. Open `Local List Assist` from the sidebar.
 
+### Optional automatic software updates
+
+Use the free automation blueprint if you install Local List Assist through HACS or
+Home Assistant Marketplace. Installing the integration does **not** enable auto-updates.
+
+[![Import the Local List Assist automatic update blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Frynecoop%2Fha-grocery-learning%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Flocal_list_assist_auto_update.yaml)
+
+1. Configure automatic backups in **Settings → System → Backups** (include the Home Assistant configuration, and keep a recoverable copy). Make a portable Local List Assist backup before opting in.
+2. Import the blueprint above, then create an automation from it.
+3. Select the **Local List Assist** update entity (not Home Assistant Core or another integration).
+4. Choose the daily maintenance time (default 03:00 local time). Backup before install defaults to on.
+5. Leave automatic restart off for manual restart, or explicitly enable it for unattended updates. Save the automation.
+
+The automation installs only an available, numbered stable release from this
+repository (not beta/RC builds or branch commits), using the update entity and
+the exact offered tag. Keep pre-release updates disabled in HACS/Marketplace;
+a beta offered as the latest candidate is skipped, not replaced with another
+version. Updates may take time to appear in HACS/Marketplace. It never
+updates Home Assistant Core or other repositories. If the backup or install
+action fails, the sequence stops; check the automation trace and retry after
+resolving the problem. No restart is performed unless the selected entity
+reports the expected installed version. The installed integration may still
+need a Home Assistant restart before the new code is active.
+
+Automatic restarts briefly interrupt the entire Home Assistant instance;
+if you use both project blueprints or other update/backup automations, keep
+their maintenance times far enough apart to avoid overlapping work. Leave
+auto-updates disabled if you prefer to review every release note or have
+critical automations that must not be interrupted. Disable the automation at
+any time under **Settings → Automations & scenes**. Manual installs are not
+supported by this blueprint. Imported blueprints are local copies; re-import
+from the same link to receive changes to the blueprint itself.
+
 ### Manual
 1. Copy `custom_components/grocery_learning` into your Home Assistant `custom_components` directory.
 2. Restart Home Assistant.
