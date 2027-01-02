@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.39.1
+- Added an optional Home Assistant automation blueprint for scheduled stable Local List Assist updates through HACS or Marketplace. Backups are enabled by default; automatic Home Assistant restart is opt-in. Import the blueprint from the README. Existing user data and manual updates are unchanged.
+
 ## 0.39.0
 - Grocery lists suggest units locally as you type. Change the dropdown when adding or editing to remember your choice for that item across devices on the same list.
 - Enter decimals or use half-pound and half-kilogram steps. Other units step by one. Existing entries retain their original counts. Different units stay on separate lines.
