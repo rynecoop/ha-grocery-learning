@@ -12,6 +12,11 @@
 5. Add the `Local List Assist` integration.
 6. Open `Local List Assist` from the sidebar.
 
+
+## Optional automatic software updates
+
+Import the [Local List Assist auto-update blueprint](https://github.com/rynecoop/ha-grocery-learning/blob/main/blueprints/automation/local_list_assist_auto_update.yaml) from the [README instructions](../README.md#optional-automatic-software-updates). Configure automatic backups first, choose the Local List Assist update entity, and choose a maintenance time. Automatic restart is opt-in. Disable the automation at any time. This is for HACS or Marketplace installations only.
+
 ## Manual Install
 1. Copy `custom_components/grocery_learning` into your Home Assistant `custom_components` directory.
 2. Restart Home Assistant.
