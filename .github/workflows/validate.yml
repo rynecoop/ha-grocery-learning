@@ -89,6 +89,10 @@ jobs:
           python -m venv "$RUNNER_TEMP/lla-runtime"
           source "$RUNNER_TEMP/lla-runtime/bin/activate"
           python -m pip install "homeassistant==${{ matrix.homeassistant }}" Pillow
+      - name: Run real Home Assistant blueprint smoke test
+        run: |
+          source "$RUNNER_TEMP/lla-runtime/bin/activate"
+          python tests/auto_update_runtime.py
       - name: Run real Home Assistant runtime smoke test
         run: |
           source "$RUNNER_TEMP/lla-runtime/bin/activate"
