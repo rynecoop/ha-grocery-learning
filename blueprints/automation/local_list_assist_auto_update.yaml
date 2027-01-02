@@ -1,0 +1,102 @@
+blueprint:
+  name: Local List Assist automatic updates
+  description: >-
+    Opt in to scheduled stable releases of Local List Assist through HACS or
+    Home Assistant Marketplace. Set up automatic backups first and choose
+    the Local List Assist update entity. Restarting the entire Home Assistant instance
+    is optional and disabled by default.
+  domain: automation
+  source_url: https://github.com/rynecoop/ha-grocery-learning/blob/main/blueprints/automation/local_list_assist_auto_update.yaml
+  homeassistant:
+    min_version: "2026.1.0"
+  input:
+    update_entity:
+      name: Local List Assist update entity
+      description: Select only the Local List Assist software update entity supplied by HACS or Marketplace.
+      selector:
+        entity:
+          filter:
+            - domain: update
+              integration: hacs
+            - domain: update
+              integration: marketplace
+    update_time:
+      name: Daily maintenance time
+      description: The automation checks once a day, in your Home Assistant time zone.
+      default: "03:00:00"
+      selector:
+        time: {}
+    backup_first:
+      name: Create a backup before installing
+      description: Uses your configured automatic backup settings. An action error stops the update.
+      default: true
+      selector:
+        boolean: {}
+    restart_after_update:
+      name: Restart Home Assistant after installing
+      description: >-
+        Off by default. Enabling this restarts your entire Home Assistant instance
+        after a confirmed installation, briefly interrupting other automations and services.
+      default: false
+      selector:
+        boolean: {}
+
+mode: single
+triggers:
+  - trigger: time
+    at: !input update_time
+variables:
+  selected_update: !input update_entity
+  backup_enabled: !input backup_first
+  restart_enabled: !input restart_after_update
+actions:
+  # Keep the guard inside actions so "Run actions" cannot bypass it.
+  - variables:
+      candidate: "{{ state_attr(selected_update, 'latest_version') | default('', true) }}"
+  - condition: template
+    value_template: >-
+      {{ is_state(selected_update, 'on')
+         and state_attr(selected_update, 'in_progress') is sameas false
+         and candidate is string and candidate is match('^v?[0-9]+[.][0-9]+[.][0-9]+$')
+         and state_attr(selected_update, 'installed_version') != candidate
+         and state_attr(selected_update, 'release_url') in [
+           'https://github.com/rynecoop/ha-grocery-learning/releases/' ~ candidate,
+           'https://github.com/rynecoop/ha-grocery-learning/releases/tag/' ~ candidate
+         ] }}
+  - if:
+      - condition: template
+        value_template: "{{ backup_enabled }}"
+    then:
+      - action: backup.create_automatic
+  # Recheck after backup; never install an unreviewed replacement candidate.
+  - condition: template
+    value_template: >-
+      {{ is_state(selected_update, 'on')
+         and state_attr(selected_update, 'in_progress') is sameas false
+         and state_attr(selected_update, 'latest_version') == candidate
+         and state_attr(selected_update, 'installed_version') != candidate
+         and state_attr(selected_update, 'release_url') in [
+           'https://github.com/rynecoop/ha-grocery-learning/releases/' ~ candidate,
+           'https://github.com/rynecoop/ha-grocery-learning/releases/tag/' ~ candidate
+         ] }}
+  - action: update.install
+    target:
+      entity_id: !input update_entity
+    data:
+      version: "{{ candidate }}"
+  - wait_template: "{{ state_attr(selected_update, 'installed_version') == candidate }}"
+    timeout: "00:02:00"
+    continue_on_timeout: false
+  - action: persistent_notification.create
+    data:
+      notification_id: local_list_assist_auto_update
+      title: "Local List Assist updated"
+      message: >-
+        Installed {{ candidate }} through Home Assistant's update manager.
+        {% if restart_enabled %}Home Assistant will restart now.
+        {% else %}Restart Home Assistant at a convenient time to load the new integration code.{% endif %}
+  - if:
+      - condition: template
+        value_template: "{{ restart_enabled }}"
+    then:
+      - action: homeassistant.restart
